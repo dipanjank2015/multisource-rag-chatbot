@@ -188,12 +188,12 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+
 # ============================================================
 # Session State
 # ============================================================
 
 if "messages" not in st.session_state:
-
     st.session_state.messages = []
 
 
@@ -256,12 +256,16 @@ with st.sidebar:
 
             all_documents = []
 
-            progress = st.progress(
-                0
-            )
+            progress = st.progress(0)
 
             status = st.empty()
 
+            successfully_processed = 0
+
+
+            # =================================================
+            # Process Each Uploaded File
+            # =================================================
 
             for index, uploaded_file in enumerate(
                 uploaded_files
@@ -275,6 +279,10 @@ with st.sidebar:
                     uploaded_file.name
                 )[1].lower()
 
+
+                # ------------------------------------------------
+                # Save uploaded file temporarily
+                # ------------------------------------------------
 
                 with tempfile.NamedTemporaryFile(
                     delete=False,
@@ -290,56 +298,156 @@ with st.sidebar:
 
                 try:
 
+                    # =================================================
                     # PDF
+                    # =================================================
+
                     if file_extension == ".pdf":
 
-                        documents = load_pdf(
-                            temp_path
-                        )
+                        try:
+
+                            documents = load_pdf(
+                                temp_path
+                            )
+
+                        except Exception as e:
+
+                            st.error(
+                                f"Could not process PDF "
+                                f"'{uploaded_file.name}': {e}"
+                            )
+
+                            documents = []
 
 
+                    # =================================================
                     # DOCX
+                    # =================================================
+
                     elif file_extension == ".docx":
 
-                        documents = load_docx(
-                            temp_path
-                        )
+                        try:
+
+                            documents = load_docx(
+                                temp_path
+                            )
+
+                        except Exception as e:
+
+                            st.error(
+                                f"Could not process DOCX "
+                                f"'{uploaded_file.name}': {e}"
+                            )
+
+                            documents = []
 
 
+                    # =================================================
                     # TXT
+                    # =================================================
+
                     elif file_extension == ".txt":
 
-                        documents = load_txt(
-                            temp_path
-                        )
+                        try:
+
+                            documents = load_txt(
+                                temp_path
+                            )
+
+                        except Exception as e:
+
+                            st.error(
+                                f"Could not process TXT "
+                                f"'{uploaded_file.name}': {e}"
+                            )
+
+                            documents = []
 
 
                     else:
 
                         documents = []
 
+                        st.warning(
+                            f"Unsupported file type: "
+                            f"{uploaded_file.name}"
+                        )
 
-                    # Change source to uploaded filename
+
+                    # =================================================
+                    # Validate Extracted Documents
+                    # =================================================
+
+                    valid_documents = []
+
                     for document in documents:
 
-                        document.metadata[
-                            "source"
-                        ] = uploaded_file.name
+                        # Make sure document contains text
+                        if (
+                            document.page_content
+                            and document.page_content.strip()
+                        ):
 
-                    all_documents.extend(
-                        documents
-                    )
+                            # Change source to uploaded filename
+                            document.metadata["source"] = (
+                                uploaded_file.name
+                            )
+
+                            # Make sure source type exists
+                            document.metadata["source_type"] = (
+                                file_extension.replace(".", "").upper()
+                            )
+
+                            valid_documents.append(
+                                document
+                            )
+
+
+                    # =================================================
+                    # Add Valid Documents
+                    # =================================================
+
+                    if valid_documents:
+
+                        all_documents.extend(
+                            valid_documents
+                        )
+
+                        successfully_processed += 1
+
+                        st.success(
+                            f"Loaded {uploaded_file.name} "
+                            f"successfully "
+                            f"({len(valid_documents)} document section(s))."
+                        )
+
+                    else:
+
+                        if file_extension == ".pdf":
+
+                            st.warning(
+                                f"No readable text was extracted "
+                                f"from '{uploaded_file.name}'. "
+                                f"The PDF may be scanned/image-based."
+                            )
+
+                        else:
+
+                            st.warning(
+                                f"No readable content found in "
+                                f"'{uploaded_file.name}'."
+                            )
 
 
                 finally:
 
-                    if os.path.exists(
-                        temp_path
-                    ):
+                    # =================================================
+                    # Remove Temporary File
+                    # =================================================
 
-                        os.remove(
-                            temp_path
-                        )
+                    if os.path.exists(temp_path):
+
+                        os.remove(temp_path)
 
 
                 progress.progress(
@@ -351,38 +459,81 @@ with st.sidebar:
             status.empty()
 
 
+            # ========================================================
+            # Create Chunks and Vector Store
+            # ========================================================
+
             if all_documents:
 
                 with st.spinner(
-                    "Creating embeddings and updating Chroma..."
+                    "Splitting documents and creating embeddings..."
                 ):
 
-                    chunks = split_documents(
-                        all_documents
-                    )
+                    try:
 
-                    create_vectorstore(
-                        chunks
-                    )
+                        chunks = split_documents(
+                            all_documents
+                        )
 
 
-                st.success(
-                    f"Processed {len(uploaded_files)} document(s)."
-                )
+                        # =================================================
+                        # Important: Check Chunks
+                        # =================================================
+
+                        if not chunks:
+
+                            st.error(
+                                "Documents were loaded, but no text "
+                                "chunks were created. Please check "
+                                "your chunking configuration."
+                            )
+
+                        else:
+
+                            # Show useful information
+                            st.info(
+                                f"Created {len(chunks)} text chunks "
+                                f"from {len(all_documents)} document section(s)."
+                            )
+
+
+                            # =================================================
+                            # Create / Update Chroma Vector Database
+                            # =================================================
+
+                            create_vectorstore(
+                                chunks
+                            )
+
+
+                            st.success(
+                                f"Successfully processed "
+                                f"{successfully_processed} "
+                                f"document(s) and updated the "
+                                f"vector database."
+                            )
+
+
+                    except Exception as e:
+
+                        st.error(
+                            f"Error while creating the vector database: {e}"
+                        )
 
             else:
 
                 st.error(
-                    "No documents could be processed."
+                    "No documents could be processed. "
+                    "Please upload a readable PDF, DOCX, or TXT file."
                 )
 
 
     st.divider()
 
 
-    # --------------------------------------------------------
+    # ============================================================
     # Add Web Sources
-    # --------------------------------------------------------
+    # ============================================================
 
     st.markdown(
         '<div class="sidebar-heading">'
@@ -410,9 +561,9 @@ with st.sidebar:
     )
 
 
-    # --------------------------------------------------------
+    # ============================================================
     # Process URLs
-    # --------------------------------------------------------
+    # ============================================================
 
     if st.button(
         "🌐 Process URLs",
@@ -436,17 +587,16 @@ with st.sidebar:
 
             all_url_documents = []
 
-
-            progress = st.progress(
-                0
-            )
+            progress = st.progress(0)
 
             status = st.empty()
 
 
-            for index, url in enumerate(
-                urls
-            ):
+            # =================================================
+            # Process URLs
+            # =================================================
+
+            for index, url in enumerate(urls):
 
                 status.write(
                     f"Processing: {url}"
@@ -478,23 +628,62 @@ with st.sidebar:
             status.empty()
 
 
+            # =================================================
+            # Create Vector Store for URLs
+            # =================================================
+
             if all_url_documents:
 
                 with st.spinner(
-                    "Creating embeddings and updating Chroma..."
+                    "Splitting web content and creating embeddings..."
                 ):
 
-                    chunks = split_documents(
-                        all_url_documents
-                    )
+                    try:
 
-                    create_vectorstore(
-                        chunks
-                    )
+                        chunks = split_documents(
+                            all_url_documents
+                        )
 
 
-                st.success(
-                    f"Processed {len(all_url_documents)} web source(s)."
+                        if not chunks:
+
+                            st.error(
+                                "Web content was loaded, but no "
+                                "text chunks were created."
+                            )
+
+                        else:
+
+                            st.info(
+                                f"Created {len(chunks)} text chunks "
+                                f"from {len(all_url_documents)} "
+                                f"web source(s)."
+                            )
+
+
+                            create_vectorstore(
+                                chunks
+                            )
+
+
+                            st.success(
+                                f"Processed "
+                                f"{len(all_url_documents)} "
+                                f"web source(s) successfully."
+                            )
+
+
+                    except Exception as e:
+
+                        st.error(
+                            f"Error while creating the web "
+                            f"vector database: {e}"
+                        )
+
+            else:
+
+                st.error(
+                    "No web sources could be processed."
                 )
 
 
@@ -533,7 +722,10 @@ for message in st.session_state.messages:
         )
 
 
-        # Display sources
+        # =====================================================
+        # Display Sources
+        # =====================================================
+
         if (
             message["role"] == "assistant"
             and message.get("sources")
@@ -565,9 +757,9 @@ question = st.chat_input(
 
 if question:
 
-    # --------------------------------------------------------
-    # Save user message
-    # --------------------------------------------------------
+    # ========================================================
+    # Save User Message
+    # ========================================================
 
     st.session_state.messages.append(
         {
@@ -586,9 +778,9 @@ if question:
         )
 
 
-    # --------------------------------------------------------
+    # ========================================================
     # Chat History
-    # --------------------------------------------------------
+    # ========================================================
 
     chat_history = [
         {
@@ -600,9 +792,9 @@ if question:
     ]
 
 
-    # --------------------------------------------------------
+    # ========================================================
     # Generate Answer
-    # --------------------------------------------------------
+    # ========================================================
 
     with st.chat_message(
         "assistant"
@@ -639,9 +831,9 @@ if question:
         )
 
 
-        # ----------------------------------------------------
-        # Sources
-        # ----------------------------------------------------
+        # ====================================================
+        # Display Sources
+        # ====================================================
 
         if sources:
 
@@ -656,9 +848,9 @@ if question:
                     )
 
 
-    # --------------------------------------------------------
-    # Save assistant message
-    # --------------------------------------------------------
+    # ========================================================
+    # Save Assistant Message
+    # ========================================================
 
     st.session_state.messages.append(
         {

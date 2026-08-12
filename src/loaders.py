@@ -18,21 +18,29 @@ from langchain_community.document_loaders import (
 
 def load_pdf(file_path):
 
-    loader = PyPDFLoader(
-        file_path
-    )
+    loader = PyPDFLoader(file_path)
 
     documents = loader.load()
 
+    valid_documents = []
+
     for doc in documents:
 
-        doc.metadata["source"] = os.path.basename(
-            file_path
+        # Ignore pages where no text was extracted
+        if doc.page_content and doc.page_content.strip():
+
+            doc.metadata["source"] = os.path.basename(file_path)
+            doc.metadata["source_type"] = "PDF"
+
+            valid_documents.append(doc)
+
+    if not valid_documents:
+        raise ValueError(
+            "No readable text could be extracted from this PDF. "
+            "The PDF may be scanned/image-based or contain no extractable text."
         )
 
-        doc.metadata["source_type"] = "PDF"
-
-    return documents
+    return valid_documents
 
 
 # ============================================================

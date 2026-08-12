@@ -16,3 +16,7 @@ requests
 
 tiktoken
 langchain-text-splitters
+
+pymupdf
+pytesseract
+pillow

@@ -1,6 +1,4 @@
-from langchain_text_splitters import (
-    RecursiveCharacterTextSplitter
-)
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.config import (
     CHUNK_SIZE,
@@ -9,15 +7,16 @@ from src.config import (
 
 
 def split_documents(documents):
+    """
+    Split loaded documents into smaller chunks.
+    """
 
-    splitter = RecursiveCharacterTextSplitter(
+    text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
         chunk_overlap=CHUNK_OVERLAP,
-        length_function=len
+        length_function=len,
     )
 
-    chunks = splitter.split_documents(
-        documents
-    )
+    chunks = text_splitter.split_documents(documents)
 
     return chunks
